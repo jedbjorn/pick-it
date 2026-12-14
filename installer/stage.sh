@@ -1,30 +1,6 @@
 #!/usr/bin/env bash
-# Stage a built add-in for the MSI (and the manual-install zips).
-# Adapted from splash-it installer/stage.sh (splash-it commit 3f26fba), which is
-# adapted from gantt-it installer/stage.sh (gantt-it commit aa83f35).
-#
-#   installer/stage.sh <year> [configuration]     e.g. installer/stage.sh 2026
-#
-# Copies the PickIt.Revit build output of "Release R25" / "Release R26" /
-# "Release R27" (or the configuration given) into installer/stage/<year>/,
-# laid out exactly like
-# %AppData%\Autodesk\Revit\Addins\<year>\ — the same layout as build.yml's
-# "Stage add-in" step for the Debug artifacts, minus the XML doc files:
-#
-#   installer/stage/<year>/PickIt.addin
-#   installer/stage/<year>/PickIt/PickIt.Revit.dll, PickIt.Revit.pdb,
-#                                   PickIt.Revit.deps.json,
-#                                   Resources/icons/pick_{16,32}[_dark].png
-#
-# No satellite language folders are expected, and inspect-msi.ps1 -Stage fails
-# if one appears.
-#
-# Product.wxs packs installer/stage/2025/, 2026/ and 2027/, naming each file
-# explicitly (inspect-msi.ps1 -Stage checks the staged set against that list).
-# Run `dotnet build src/PickIt.Revit/PickIt.Revit.csproj -c "Release R26"`
-# (and R25, R27) first. Works in Git Bash on Windows and on Linux. Re-running
-# replaces the year's stage folder.
-
+# Stage a complete per-year installation for both WiX and manual installs.
+# R27 is native .NET 10. Earlier years use the CLR selected by Revit at startup.
 set -euo pipefail
 
 year="${1:?usage: installer/stage.sh <2025|2026|2027> [configuration]}"
@@ -46,15 +22,32 @@ if [[ ! -f "$out/PickIt.Revit.dll" || ! -f "$out/PickIt.addin" ]]; then
 fi
 
 rm -rf "$dest"
-mkdir -p "$dest/PickIt"
-cp "$out/PickIt.addin" "$dest/"
-cp -r "$out/." "$dest/PickIt/"
-rm "$dest/PickIt/PickIt.addin"
-# Ship the PDBs, not the XML doc files (PickIt.Revit.xml): an <name>.xml next
-# to a <name>.dll is IntelliSense documentation, of no use to Revit.
-for dll in "$dest"/PickIt/*.dll; do
-  rm -f "${dll%.dll}.xml"
-done
+app="$dest/PickIt"
+mkdir -p "$app"
+copy_build() {
+  local source="$1" target="$2"
+  mkdir -p "$target"
+  cp -r "$source/." "$target/"
+  rm "$target/PickIt.addin"
+  for dll in "$target"/*.dll; do rm -f "${dll%.dll}.xml"; done
+}
+
+if [[ "$year" == 2027 ]]; then
+  cp "$out/PickIt.addin" "$dest/"
+  copy_build "$out" "$app"
+else
+  # The API package version stays tied to the Revit year on both builds.
+  flags=(-c "$config" --nologo "-p:PickItVersion=${PICKIT_VERSION:-}")
+  dotnet build "$root/installer/smart/Loader.csproj" "${flags[@]}"
+  dotnet build "$root/src/PickIt.Revit/PickIt.Revit.csproj" "${flags[@]}" -p:RevitTargetFramework=net10.0-windows
+  cp "$root/installer/smart/bin/$config/net8.0-windows/PickIt.Loader.dll" "$app/"
+  copy_build "$out" "$app/net8"
+  copy_build "$root/src/PickIt.Revit/bin/$config/net10.0-windows" "$app/net10"
+  sed -e 's/PickIt\.Revit\.dll/PickIt.Loader.dll/g' \
+      -e 's/PickIt\.Revit\.App/DesignsOS.Revit.RuntimeLoader/g' "$out/PickIt.addin" > "$dest/PickIt.addin"
+  grep -Fq 'PickIt.Loader.dll</Assembly>' "$dest/PickIt.addin"
+  grep -Fq 'DesignsOS.Revit.RuntimeLoader</FullClassName>' "$dest/PickIt.addin"
+fi
 
 echo "staged $config -> installer/stage/$year"
 (cd "$dest" && find . -type f | sort)

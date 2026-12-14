@@ -192,6 +192,10 @@ jobs:
           bash installer/stage.sh 2026
           bash installer/stage.sh 2027
 
+      - name: Verify the staged manifests, runtime and Revit API references
+        shell: pwsh
+        run: ./installer/smart/Test-Payload.ps1 -Product PickIt
+
       # Signing run only. files-folder signs every DLL/EXE under
       # installer/stage, so first check they are all Pick-It's own.
       - name: Check the staged binaries are Pick-It's own
@@ -261,6 +265,7 @@ jobs:
           version="${PICKIT_VERSION:-0.0.0-dev}"
           {
             echo "path=${found[0]}"
+            echo "exe=${found[0]%.msi}.exe"
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
           echo "${found[0]} (expected version $version)"
@@ -323,6 +328,41 @@ jobs:
           exclude-azure-developer-cli-credential: true
           exclude-interactive-browser-credential: true
 
+
+      - name: Embed the finished MSI in the Windows installer
+        id: setup
+        shell: powershell
+        env:
+          MSI: ${{ steps.msi.outputs.path }}
+        run: |
+          $msi = (Resolve-Path $env:MSI).Path
+          $exe = [IO.Path]::ChangeExtension($msi, '.exe')
+          ./installer/smart/Build-Setup.ps1 -Msi $msi -Output $exe -Icon installer/branding/pickit.ico
+          "path=$exe" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Sign the setup EXE
+        if: inputs.sign
+        uses: Azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ steps.setup.outputs.path }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Designs/OS Pick-It
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+
       - name: Zip add-in folders (manual install)
         shell: pwsh
         env:
@@ -353,10 +393,21 @@ jobs:
           & ./installer/verify-signatures.ps1 -Msi $env:MSI_PATH -Zips $zips @extra
           exit $LASTEXITCODE
 
+
+      - name: Check silent setup and MSI exit code propagation on the clean runner
+        shell: pwsh
+        env:
+          SETUP_PATH: ${{ steps.setup.outputs.path }}
+        run: |
+          $p = Start-Process -FilePath $env:SETUP_PATH -ArgumentList /quiet -Wait -PassThru
+          if ($p.ExitCode -ne 1603) { throw "Expected missing Revit to block installation, got $($p.ExitCode)" }
+
       - uses: actions/upload-artifact@v6
         with:
           name: PickIt-msi
-          path: ${{ steps.msi.outputs.path }}
+          path: |
+            ${{ steps.msi.outputs.path }}
+            ${{ steps.msi.outputs.exe }}
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v6

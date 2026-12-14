@@ -155,7 +155,7 @@ if ($props['ProductVersion'] -ne $numeric) {
 }
 $msiName = Split-Path -Leaf $Msi
 if ($msiName -ne "PickIt-$Version.msi") { $problems += "MSI is named $msiName, expected PickIt-$Version.msi" }
-# The exact file set, per Revit year (8 files each, 24 in all): PDBs ship,
+# The exact file set, per Revit year (before runtime selection): PDBs ship,
 # XML doc files do not (installer/stage.sh drops them). No satellite
 # language folders. A file added to the add-in
 # output (as the ribbon icons under PickIt\Resources\icons\ were) must be
@@ -173,16 +173,18 @@ $perYear = @(
 # The folders Pick-It owns in each Addins\<year>\: PickIt\ and every
 # folder under it that holds a listed file (and their parents). Each must be
 # removed on uninstall.
-$ownedDirs = @('PickIt')
-foreach ($rel in $perYear) {
-  $dir = Split-Path -Parent $rel
-  while ($dir -and $dir -ne 'PickIt') {
-    if ($ownedDirs -notcontains $dir) { $ownedDirs += $dir }
-    $dir = Split-Path -Parent $dir
+function Get-YearFiles([string] $year) {
+  if ($year -eq '2027') { return $perYear }
+  'PickIt.addin'
+  'PickIt\PickIt.Loader.dll'
+  foreach ($runtime in 'net8', 'net10') {
+    foreach ($rel in $perYear) {
+      if ($rel -ne 'PickIt.addin') { "PickIt\$runtime\$($rel.Substring('PickIt\'.Length))" }
+    }
   }
 }
 $expected = foreach ($year in $Years) {
-  foreach ($rel in $perYear) { "AppDataFolder\Autodesk\Revit\Addins\$year\$rel" }
+  foreach ($rel in (Get-YearFiles $year)) { "AppDataFolder\Autodesk\Revit\Addins\$year\$rel" }
 }
 $actual = @($files | ForEach-Object { $_.Path })
 foreach ($want in $expected) {
@@ -205,9 +207,9 @@ if ($Stage) {
     $rootFull = (Resolve-Path $root).Path.TrimEnd('\') + '\'
     $staged = @(Get-ChildItem -Path $root -Recurse -File | ForEach-Object { $_.FullName.Substring($rootFull.Length) })
     foreach ($rel in $staged) {
-      if ($perYear -notcontains $rel) { $problems += "staged $year\$rel is not in the MSI file list (Product.wxs, inspect-msi.ps1)" }
+      if ((Get-YearFiles $year) -notcontains $rel) { $problems += "staged $year\$rel is not in the MSI file list (Product.wxs, inspect-msi.ps1)" }
     }
-    foreach ($rel in $perYear) {
+    foreach ($rel in (Get-YearFiles $year)) {
       if ($staged -notcontains $rel) { $problems += "staged $year is missing $rel" }
     }
   }
@@ -360,7 +362,14 @@ Write-Host "Folders removed on uninstall ($($removed.Count)):"
 $removed | ForEach-Object { Write-Host "  $_" }
 foreach ($year in $Years) {
   $base = "AppDataFolder\Autodesk\Revit\Addins\$year"
-  foreach ($sub in $ownedDirs) {
+  $ownedDirs = foreach ($rel in (Get-YearFiles $year)) {
+    $dir = Split-Path -Parent $rel
+    while ($dir) {
+      $dir
+      $dir = Split-Path -Parent $dir
+    }
+  }
+  foreach ($sub in ($ownedDirs | Sort-Object -Unique)) {
     if ($removed -notcontains "$base\$sub") { $problems += "uninstall does not remove $base\$sub" }
   }
   if ($removed -contains $base) { $problems += "uninstall removes $base (Revit's folder, shared with other add-ins)" }
@@ -377,15 +386,18 @@ if ($p.ExitCode -ne 0) {
   $problems += "administrative extract (msiexec /a) failed with exit code $($p.ExitCode); log: $log"
 } else {
   foreach ($year in $Years) {
-    $dll = Get-ChildItem -Path $extract -Recurse -Filter 'PickIt.Revit.dll' |
-      Where-Object { $_.FullName -match "\\Addins\\$year\\PickIt\\PickIt\.Revit\.dll$" } |
-      Select-Object -First 1
-    if ($null -eq $dll) { $problems += "extract has no Addins\$year\PickIt\PickIt.Revit.dll"; continue }
-    $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll.FullName)
-    Write-Host ("PickIt.Revit.dll {0}: ProductVersion {1}  FileVersion {2}" -f $year, $vi.ProductVersion, $vi.FileVersion)
-    $ok = ($vi.ProductVersion -eq $Version) -or
-          ($AllowBuildMetadata -and $vi.ProductVersion.StartsWith("$Version+"))
-    if (-not $ok) { $problems += "Addins\$year PickIt.Revit.dll ProductVersion is '$($vi.ProductVersion)', expected '$Version'" }
+    foreach ($rel in (Get-YearFiles $year | Where-Object { $_ -like '*.Revit.dll' -or $_ -like '*.Loader.dll' })) {
+      $suffix = "\Addins\$year\$rel"
+      $dll = Get-ChildItem -Path $extract -Recurse -File |
+        Where-Object { $_.FullName.EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase) } |
+        Select-Object -First 1
+      if ($null -eq $dll) { $problems += "extract missing $suffix"; continue }
+      $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll.FullName)
+      Write-Host ("$rel {0}: ProductVersion {1}  FileVersion {2}" -f $year, $vi.ProductVersion, $vi.FileVersion)
+      $ok = ($vi.ProductVersion -eq $Version) -or
+            ($AllowBuildMetadata -and $vi.ProductVersion.StartsWith("$Version+"))
+      if (-not $ok) { $problems += "Addins\$year $rel ProductVersion is '$($vi.ProductVersion)', expected '$Version'" }
+    }
   }
   Remove-Item -Recurse -Force $extract -ErrorAction SilentlyContinue
 }
