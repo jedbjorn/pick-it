@@ -152,7 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -l dist/
-          for f in "PickIt-$VERSION.msi" "PickIt-$VERSION-Revit2025.zip" "PickIt-$VERSION-Revit2026.zip" "PickIt-$VERSION-Revit2027.zip"; do
+          for f in "PickIt-$VERSION.exe" "PickIt-$VERSION.msi" "PickIt-$VERSION-Revit2025.zip" "PickIt-$VERSION-Revit2026.zip" "PickIt-$VERSION-Revit2027.zip"; do
             [[ -s "dist/$f" ]] || { echo "::error::missing release asset $f"; exit 1; }
           done
           # Diverges from gantt-it (aa83f35) on purpose: there, `sha256sum -- * |

@@ -9,24 +9,8 @@
   folder cleanup are the same; only the product identity and the file set
   differ.
 
-  Lays the add-in into the per-user Revit add-ins folder of each supported
-  Revit year that is installed on the computer, exactly as installer/stage.sh
-  lays out the Release builds:
-
-    %AppData%\Autodesk\Revit\Addins\<year>\
-      PickIt.addin                          manifest (Assembly=PickIt\PickIt.Revit.dll)
-      PickIt\
-        PickIt.Revit.dll, PickIt.Revit.pdb, PickIt.Revit.deps.json
-        Resources\icons\pick_16.png, pick_32.png
-                                            (+ _dark variants for Revit's dark theme)
-
-  There are no satellite language folders and no other assemblies: PickIt.Revit
-  is the only project. A file added to the add-in output (another DLL, a
-  language folder, more icons) must be added to the component list below and to
-  $perYear in inspect-msi.ps1, deliberately.
-  2025 and 2026 are built for net8.0-windows, 2027 for net10.0-windows.
-  PDBs ship (useful stack traces in bug reports); XML doc files do not
-  (installer/stage.sh drops them).
+  The EXE embeds this MSI. Each 2025/2026 manifest points at a small
+  loader beside net8 and net10 folders. Revit 2027 loads its one build directly.
 
   Revit detection (no custom actions, standard AppSearch only): a year counts
   as installed when Revit.exe is found, see "Revit detection" below. Each
@@ -196,38 +180,78 @@
     <DirectoryRef Id="RevitAddinsFolder">
       <Directory Id="Addins$(var.Year)Dir" Name="$(var.Year)">
         <Directory Id="PickIt$(var.Year)Dir" Name="PickIt">
-          <Directory Id="Resources$(var.Year)Dir" Name="Resources">
-            <Directory Id="Icons$(var.Year)Dir" Name="icons" />
-          </Directory>
+          <?if $(var.Year) != 2027 ?>
+          <?foreach Runtime in net8;net10 ?>
+          <Directory Id="Payload$(var.Year)$(var.Runtime)" Name="$(var.Runtime)" />
+          <?endforeach?>
+          <?endif?>
         </Directory>
       </Directory>
     </DirectoryRef>
+
+    <?foreach Runtime in net8;net10 ?>
+    <?if $(var.Year) != 2027 or $(var.Runtime) = net10 ?>
+      <?if $(var.Year) = 2027 ?>
+        <?define Payload="PickIt$(var.Year)Dir" ?>
+        <?define Source="stage\$(var.Year)\PickIt" ?>
+      <?else?>
+        <?define Payload="Payload$(var.Year)$(var.Runtime)" ?>
+        <?define Source="stage\$(var.Year)\PickIt\$(var.Runtime)" ?>
+      <?endif?>
+    <DirectoryRef Id="$(var.Payload)">
+          <Directory Id="Resources$(var.Year)$(var.Runtime)Dir" Name="Resources">
+            <Directory Id="Icons$(var.Year)$(var.Runtime)Dir" Name="icons" />
+          </Directory>
+    </DirectoryRef>
+      <?undef Payload?>
+      <?undef Source?>
+    <?endif?>
+    <?endforeach?>
 
     <ComponentGroup Id="Revit$(var.Year)">
       <Component Directory="Addins$(var.Year)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
         <File Id="Addin$(var.Year)" Source="stage\$(var.Year)\PickIt.addin" />
       </Component>
+      <?if $(var.Year) != 2027 ?>
       <Component Directory="PickIt$(var.Year)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
-        <File Id="RevitDll$(var.Year)" Source="stage\$(var.Year)\PickIt\PickIt.Revit.dll" />
+        <File Id="Loader$(var.Year)" Source="stage\$(var.Year)\PickIt\PickIt.Loader.dll" />
       </Component>
-      <Component Directory="PickIt$(var.Year)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
-        <File Id="RevitPdb$(var.Year)" Source="stage\$(var.Year)\PickIt\PickIt.Revit.pdb" />
+      <?endif?>
+
+    <?foreach Runtime in net8;net10 ?>
+    <?if $(var.Year) != 2027 or $(var.Runtime) = net10 ?>
+      <?if $(var.Year) = 2027 ?>
+        <?define Payload="PickIt$(var.Year)Dir" ?>
+        <?define Source="stage\$(var.Year)\PickIt" ?>
+      <?else?>
+        <?define Payload="Payload$(var.Year)$(var.Runtime)" ?>
+        <?define Source="stage\$(var.Year)\PickIt\$(var.Runtime)" ?>
+      <?endif?>
+      <Component Directory="$(var.Payload)" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
+        <File Id="RevitDll$(var.Year)$(var.Runtime)" Source="$(var.Source)\PickIt.Revit.dll" />
       </Component>
-      <Component Directory="PickIt$(var.Year)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
-        <File Id="RevitDeps$(var.Year)" Source="stage\$(var.Year)\PickIt\PickIt.Revit.deps.json" />
+      <Component Directory="$(var.Payload)" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
+        <File Id="RevitPdb$(var.Year)$(var.Runtime)" Source="$(var.Source)\PickIt.Revit.pdb" />
       </Component>
-      <Component Directory="Icons$(var.Year)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
-        <File Id="Icon16$(var.Year)" Source="stage\$(var.Year)\PickIt\Resources\icons\pick_16.png" />
+      <Component Directory="$(var.Payload)" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
+        <File Id="RevitDeps$(var.Year)$(var.Runtime)" Source="$(var.Source)\PickIt.Revit.deps.json" />
       </Component>
-      <Component Directory="Icons$(var.Year)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
-        <File Id="Icon16Dark$(var.Year)" Source="stage\$(var.Year)\PickIt\Resources\icons\pick_16_dark.png" />
+      <Component Directory="Icons$(var.Year)$(var.Runtime)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
+        <File Id="Icon16$(var.Year)$(var.Runtime)" Source="$(var.Source)\Resources\icons\pick_16.png" />
       </Component>
-      <Component Directory="Icons$(var.Year)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
-        <File Id="Icon32$(var.Year)" Source="stage\$(var.Year)\PickIt\Resources\icons\pick_32.png" />
+      <Component Directory="Icons$(var.Year)$(var.Runtime)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
+        <File Id="Icon16Dark$(var.Year)$(var.Runtime)" Source="$(var.Source)\Resources\icons\pick_16_dark.png" />
       </Component>
-      <Component Directory="Icons$(var.Year)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
-        <File Id="Icon32Dark$(var.Year)" Source="stage\$(var.Year)\PickIt\Resources\icons\pick_32_dark.png" />
+      <Component Directory="Icons$(var.Year)$(var.Runtime)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
+        <File Id="Icon32$(var.Year)$(var.Runtime)" Source="$(var.Source)\Resources\icons\pick_32.png" />
       </Component>
+      <Component Directory="Icons$(var.Year)$(var.Runtime)Dir" Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
+        <File Id="Icon32Dark$(var.Year)$(var.Runtime)" Source="$(var.Source)\Resources\icons\pick_32_dark.png" />
+      </Component>
+      <?undef Payload?>
+      <?undef Source?>
+    <?endif?>
+    <?endforeach?>
 
       <!-- Folder cleanup on uninstall. Windows Installer only removes a
            folder it created when the RemoveFile table lists it, so each
@@ -241,8 +265,15 @@
                  Condition="REVIT$(var.Year)FOUND OR REMOVE~=&quot;ALL&quot;" Transitive="yes">
         <RegistryValue Root="HKCU" Key="Software\Designs/OS\Pick-It\$(var.Year)"
                        Name="Installed" Type="integer" Value="1" KeyPath="yes" />
-        <RemoveFolder Id="RemoveIcons$(var.Year)"     Directory="Icons$(var.Year)Dir"     On="uninstall" />
-        <RemoveFolder Id="RemoveResources$(var.Year)" Directory="Resources$(var.Year)Dir" On="uninstall" />
+        <?foreach Runtime in net8;net10 ?>
+        <?if $(var.Year) != 2027 or $(var.Runtime) = net10 ?>
+        <RemoveFolder Id="RemoveIcons$(var.Year)$(var.Runtime)"     Directory="Icons$(var.Year)$(var.Runtime)Dir"     On="uninstall" />
+        <RemoveFolder Id="RemoveResources$(var.Year)$(var.Runtime)" Directory="Resources$(var.Year)$(var.Runtime)Dir" On="uninstall" />
+        <?if $(var.Year) != 2027 ?>
+        <RemoveFolder Id="RemovePayload$(var.Year)$(var.Runtime)" Directory="Payload$(var.Year)$(var.Runtime)" On="uninstall" />
+        <?endif?>
+        <?endif?>
+        <?endforeach?>
         <RemoveFolder Id="RemovePickIt$(var.Year)"  Directory="PickIt$(var.Year)Dir"  On="uninstall" />
       </Component>
     </ComponentGroup>

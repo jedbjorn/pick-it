@@ -77,6 +77,7 @@ $msiFull = (Resolve-Path -LiteralPath $Msi).Path
 $msiName = Split-Path -Leaf $msiFull
 Write-Host "MSI:"
 Test-File $msiFull $msiName
+Test-File ([IO.Path]::ChangeExtension($msiFull, ".exe")) "Setup EXE"
 
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("pickit-sig-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null

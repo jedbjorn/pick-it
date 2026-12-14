@@ -25,9 +25,14 @@
 
 ## Install
 
-Download `PickIt-<version>.msi` from the [latest release](https://github.com/jedbjorn/pick-it/releases/latest) and run it. It installs for the current user, needs no administrator rights, and adds Pick-It to every supported Revit version it finds. Restart Revit afterwards.
+One setup works across supported Revit updates. Revit 2025.5 and 2026.5 and later updates use .NET 10.
+Earlier updates of the same years use .NET 8. The add-in chooses the matching build each time Revit starts.
+Revit 2027 uses .NET 10. For unattended installs, run `PickIt-<version>.exe /quiet` as the user.
+The MSI remains available for managed deployments.
 
-Releases after v1.0.0 are digitally signed by **AnJ Arch-Tech LLC**, the company behind Designs/OS. To check, right-click the MSI and choose **Properties › Digital Signatures**: the signer is AnJ Arch-Tech LLC, with a timestamp. If Windows says "Windows protected your PC", choose **More info**: the publisher must read AnJ Arch-Tech LLC (v1.0.0: unknown, it is unsigned), then **Run anyway**. If Revit asks whether to load Pick-It, choose **Always Load**.
+Download `PickIt-<version>.exe` from the [latest release](https://github.com/jedbjorn/pick-it/releases/latest) and run it. It installs for the current user, needs no administrator rights, and adds Pick-It to every supported Revit version it finds. Restart Revit afterwards.
+
+Releases after v1.0.0 are digitally signed by **AnJ Arch-Tech LLC**, the company behind Designs/OS. To check, right-click the EXE and choose **Properties › Digital Signatures**: the signer is AnJ Arch-Tech LLC, with a timestamp. If Windows says "Windows protected your PC", choose **More info**: the publisher must read AnJ Arch-Tech LLC (v1.0.0: unknown, it is unsigned), then **Run anyway**. If Revit asks whether to load Pick-It, choose **Always Load**.
 
 ## Compatibility
 

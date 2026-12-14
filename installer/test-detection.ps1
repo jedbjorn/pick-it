@@ -282,7 +282,13 @@ try {
   # Case 2 ---------------------------------------------------------------
   Say ''; Say 'Case 2: Revit 2026 in a custom folder, found through the registry -> only 2026'
   Add-RegistryRevit '2026'
-  $run = Install-Msi 'case2-install'
+  $setupExe = [IO.Path]::ChangeExtension($msiPath, '.exe')
+  if (Test-Path -LiteralPath $setupExe) {
+    $process = Start-Process -FilePath $setupExe -ArgumentList /quiet -Wait -PassThru
+    $run = @{ ExitCode = $process.ExitCode }
+  } else {
+    $run = Install-Msi 'case2-install'
+  }
   $p = @()
   if ($run.ExitCode -ne 0) { $p += "install exit $($run.ExitCode)" }
   $p += Test-State @('2026')
